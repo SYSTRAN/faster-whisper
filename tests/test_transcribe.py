@@ -2,6 +2,7 @@ import inspect
 import os
 
 import numpy as np
+import pytest
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
 
@@ -86,6 +87,14 @@ def test_batched_transcribe(physcisworks_path):
             {"start": segment.start, "end": segment.end, "text": segment.text}
         )
     assert len(segments) > 7
+
+
+@pytest.mark.parametrize("batch_size", [0, -1])
+def test_batched_transcribe_rejects_non_positive_batch_size(jfk_path, batch_size):
+    pipeline = BatchedInferencePipeline(WhisperModel("tiny"))
+
+    with pytest.raises(ValueError, match="batch_size must be at least 1"):
+        pipeline.transcribe(jfk_path, batch_size=batch_size)
 
 
 def test_empty_audio():
