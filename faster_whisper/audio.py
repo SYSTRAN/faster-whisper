@@ -39,6 +39,9 @@ def decode_audio(
 
       If `split_stereo` is enabled, the function returns a 2-tuple with the
       separated left and right channels.
+
+    Raises:
+      ValueError: If the input has no audio stream.
     """
     resampler = av.audio.resampler.AudioResampler(
         format="s16",
@@ -50,6 +53,9 @@ def decode_audio(
     dtype = None
 
     with av.open(input_file, mode="r", **_AV_OPEN_KWARGS) as container:
+        if not container.streams.audio:
+            raise ValueError("Input contains no audio stream")
+
         frames = container.decode(audio=0)
         frames = _ignore_invalid_frames(frames)
         frames = _group_frames(frames, 500000)
