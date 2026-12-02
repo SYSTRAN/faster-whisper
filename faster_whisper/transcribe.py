@@ -57,6 +57,8 @@ class Segment:
     no_speech_prob: float
     words: Optional[List[Word]]
     temperature: Optional[float]
+    language: Optional[str] = None
+    language_probability: Optional[float] = None
 
     def _asdict(self):
         warn(
@@ -154,6 +156,8 @@ class BatchedInferencePipeline:
                         seek=int(
                             chunk_metadata["offset"] * self.model.frames_per_second
                         ),
+                        language=output["language"],
+                        language_probability=output["language_probability"],
                     )
                     for subsegment in subsegments
                 ]
@@ -209,15 +213,21 @@ class BatchedInferencePipeline:
         encoder_output = self.model.encode(features)
         prompts = [prompt.copy() for _ in range(batch_size)]
 
+        languages = [(tokenizer.language_code, None)] * batch_size
         if options.multilingual:
-            language_tokens = [
-                tokenizer.tokenizer.token_to_id(segment_langs[0][0])
+            detected_languages = [
+                segment_langs[0]
                 for segment_langs in self.model.model.detect_language(encoder_output)
             ]
             language_token_index = prompt.index(tokenizer.language)
 
-            for i, language_token in enumerate(language_tokens):
-                prompts[i][language_token_index] = language_token
+            for i, (language_token, language_probability) in enumerate(
+                detected_languages
+            ):
+                prompts[i][language_token_index] = tokenizer.tokenizer.token_to_id(
+                    language_token
+                )
+                languages[i] = (language_token[2:-2], language_probability)
 
         results = self.model.model.generate(
             encoder_output,
@@ -236,7 +246,7 @@ class BatchedInferencePipeline:
         )
 
         output = []
-        for result in results:
+        for result, (language, language_probability) in zip(results, languages):
             # return scores
             seq_len = len(result.sequences_ids[0])
             cum_logprob = result.scores[0] * (seq_len**options.length_penalty)
@@ -246,6 +256,8 @@ class BatchedInferencePipeline:
                     avg_logprob=cum_logprob / (seq_len + 1),
                     no_speech_prob=result.no_speech_prob,
                     tokens=result.sequences_ids[0],
+                    language=language,
+                    language_probability=language_probability,
                 )
             )
 
@@ -610,6 +622,8 @@ class BatchedInferencePipeline:
                         no_speech_prob=segment["no_speech_prob"],
                         compression_ratio=segment["compression_ratio"],
                         temperature=options.temperatures[0],
+                        language=segment["language"],
+                        language_probability=segment["language_probability"],
                     )
 
                 pbar.update(1)
@@ -1175,6 +1189,7 @@ class WhisperModel:
         seek = seek_clips[clip_idx][0]
         all_tokens = []
         prompt_reset_since = 0
+        language_probability = None
 
         if options.initial_prompt is not None:
             if isinstance(options.initial_prompt, str):
@@ -1403,6 +1418,8 @@ class WhisperModel:
                         if options.word_timestamps
                         else None
                     ),
+                    language=tokenizer.language_code,
+                    language_probability=language_probability,
                 )
 
             if (

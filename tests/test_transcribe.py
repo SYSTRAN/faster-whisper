@@ -40,6 +40,8 @@ def test_transcribe(jfk_path):
     assert segment.text == "".join(word.word for word in segment.words)
     assert segment.start == segment.words[0].start
     assert segment.end == segment.words[-1].end
+    assert segment.language == "en"
+    assert segment.language_probability is None
     batched_model = BatchedInferencePipeline(model=model)
     result, info = batched_model.transcribe(
         jfk_path, word_timestamps=True, vad_filter=False
@@ -57,6 +59,8 @@ def test_transcribe(jfk_path):
         " And so my fellow Americans ask not what your country can do for you, "
         "ask what you can do for your country."
     )
+    assert segment.language == "en"
+    assert segment.language_probability is None
 
 
 def test_batched_transcribe(physcisworks_path):
@@ -182,6 +186,8 @@ def test_multilingual_transcription(data_dir):
         " notice and this permission notice, shall be included in all copies or substantial "
         "portions of the software."
     )
+    assert segments[0].language == "en"
+    assert segments[0].language_probability > 0.5
 
     assert (
         segments[1].text
@@ -192,6 +198,8 @@ def test_multilingual_transcription(data_dir):
         "unterzulizenzieren und oder kopieren der Software zu verkaufen und diese Rechte "
         "unterfolgen den Bedingungen anderen zu übertragen."
     )
+    assert segments[1].language == "de"
+    assert segments[1].language_probability > 0.5
 
     segments, info = pipeline.transcribe(audio, multilingual=True)
     segments = list(segments)
@@ -212,6 +220,10 @@ def test_multilingual_transcription(data_dir):
         " die Software zu verwenden, zu vervielfältigen, zu modifizieren"
         in segments[1].text
     )
+    assert segments[0].language == "en"
+    assert segments[0].language_probability > 0.5
+    assert segments[1].language == "de"
+    assert segments[1].language_probability > 0.5
 
 
 def test_hotwords(data_dir):
