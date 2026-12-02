@@ -217,6 +217,30 @@ segments, _ = model.transcribe(
 ```
 Vad filter is enabled by default for batched transcription.
 
+### Offline use and telemetry
+
+The Silero VAD model runs through ONNX Runtime, which may attempt to contact
+its telemetry collector (`mobile.events.data.microsoft.com`) on first use, even
+when transcribing fully local files with a local model. If you need fully
+offline transcription, disable ONNX Runtime telemetry before importing
+`faster_whisper`:
+
+```bash
+ORT_DISABLE_TELEMETRY=1 python3 my_script.py
+```
+
+or, from inside Python, set the variable before the import:
+
+```python
+import os
+os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+
+from faster_whisper import WhisperModel
+```
+
+Note that `local_files_only=True` only controls model downloading; it does not
+disable the telemetry lookup.
+
 ### Logging
 
 The library logging level can be configured like this:
