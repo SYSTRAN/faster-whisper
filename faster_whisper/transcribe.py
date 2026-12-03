@@ -1928,7 +1928,7 @@ def get_compression_ratio(text: str) -> float:
 def get_suppressed_tokens(
     tokenizer: Tokenizer,
     suppress_tokens: Optional[List[int]],
-) -> Optional[Tuple[int, ...]]:
+) -> Tuple[int, ...]:
     if suppress_tokens is None or len(suppress_tokens) == 0:
         suppress_tokens = []  # interpret empty string as an empty list
     elif -1 in suppress_tokens:
