@@ -4,7 +4,7 @@ import logging
 import os
 import zlib
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from inspect import signature
 from math import ceil
 from typing import BinaryIO, Iterable, List, Optional, Tuple, Union
@@ -402,12 +402,16 @@ class BatchedInferencePipeline:
                         max_speech_duration_s=chunk_length,
                         min_silence_duration_ms=160,
                     )
-                elif isinstance(vad_parameters, dict):
-                    if "max_speech_duration_s" in vad_parameters.keys():
-                        vad_parameters.pop("max_speech_duration_s")
-
-                    vad_parameters = VadOptions(
-                        **vad_parameters, max_speech_duration_s=chunk_length
+                else:
+                    if isinstance(vad_parameters, dict):
+                        vad_parameters = VadOptions(**vad_parameters)
+                    # Speech chunks must fit in one window, so cap the
+                    # duration without mutating the caller's options.
+                    vad_parameters = replace(
+                        vad_parameters,
+                        max_speech_duration_s=min(
+                            vad_parameters.max_speech_duration_s, chunk_length
+                        ),
                     )
 
                 clip_timestamps = get_speech_timestamps(audio, vad_parameters)

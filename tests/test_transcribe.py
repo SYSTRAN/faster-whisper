@@ -1,9 +1,14 @@
+import copy
 import inspect
 import os
 
 import numpy as np
+import pytest
+
+import faster_whisper.transcribe
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from faster_whisper.vad import VadOptions
 
 
 def test_supported_languages():
@@ -313,3 +318,32 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert clip["start"] == segment.start
         assert clip["end"] == segment.end
         assert segment.text == transcript
+
+
+@pytest.mark.parametrize(
+    "vad_parameters, expected_max",
+    [
+        (VadOptions(), 30),
+        (VadOptions(max_speech_duration_s=10), 10),
+        ({"min_silence_duration_ms": 500}, 30),
+        ({"max_speech_duration_s": 10}, 10),
+    ],
+)
+def test_batched_vad_parameters_capped(monkeypatch, vad_parameters, expected_max):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+    captured = []
+
+    def fake_get_speech_timestamps(audio, vad_options, *args, **kwargs):
+        captured.append(vad_options)
+        return [{"start": 0, "end": 16000}]
+
+    monkeypatch.setattr(
+        faster_whisper.transcribe, "get_speech_timestamps", fake_get_speech_timestamps
+    )
+    original = copy.deepcopy(vad_parameters)
+    audio = np.zeros(16000 * 60, dtype=np.float32)
+    list(pipeline.transcribe(audio, vad_filter=True, vad_parameters=vad_parameters)[0])
+
+    assert captured[0].max_speech_duration_s == expected_max
+    assert vad_parameters == original
