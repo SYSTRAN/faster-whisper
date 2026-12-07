@@ -1175,6 +1175,7 @@ class WhisperModel:
         seek = seek_clips[clip_idx][0]
         all_tokens = []
         prompt_reset_since = 0
+        previous_language = None
 
         if options.initial_prompt is not None:
             if isinstance(options.initial_prompt, str):
@@ -1220,8 +1221,6 @@ class WhisperModel:
                     "Processing segment at %s", format_timestamp(time_offset)
                 )
 
-            previous_tokens = all_tokens[prompt_reset_since:]
-
             if seek > 0 or encoder_output is None:
                 encoder_output = self.encode(segment)
 
@@ -1230,12 +1229,17 @@ class WhisperModel:
                 language_token, language_probability = results[0][0]
                 language = language_token[2:-2]
 
+                # Preserve the initial prompt until a window has a detected language.
+                if previous_language is not None and language != previous_language:
+                    prompt_reset_since = len(all_tokens)
+                previous_language = language
+
                 tokenizer.language = tokenizer.tokenizer.token_to_id(language_token)
                 tokenizer.language_code = language
 
             prompt = self.get_prompt(
                 tokenizer,
-                previous_tokens,
+                all_tokens[prompt_reset_since:],
                 without_timestamps=options.without_timestamps,
                 prefix=options.prefix if seek == 0 else None,
                 hotwords=options.hotwords,
