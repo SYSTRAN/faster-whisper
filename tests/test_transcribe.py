@@ -292,6 +292,33 @@ def test_cliptimestamps_segments(jfk_path):
         )
 
 
+def test_cliptimestamps_word_timestamps_frames(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+
+    audio = decode_audio(jfk_path)
+    audio = np.concatenate([audio, audio, audio])
+    # 30 s apart, but the start floors one sample down: 480001 samples.
+    clip_timestamps = [{"start": 1.001, "end": 31.001}]
+
+    num_frames = []
+    find_alignment = model.find_alignment
+
+    def spy(tokenizer, text_tokens, encoder_output, frames, *args, **kwargs):
+        num_frames.extend(frames)
+        return find_alignment(
+            tokenizer, text_tokens, encoder_output, frames, *args, **kwargs
+        )
+
+    model.find_alignment = spy
+    segments, _ = pipeline.transcribe(
+        audio, clip_timestamps=clip_timestamps, word_timestamps=True
+    )
+    list(segments)
+
+    assert num_frames == [model.feature_extractor.nb_max_frames]
+
+
 def test_cliptimestamps_timings(physcisworks_path):
     model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model=model)

@@ -125,7 +125,12 @@ class BatchedInferencePipeline:
         segment_sizes = []
         for chunk_metadata, output in zip(chunks_metadata, outputs):
             duration = chunk_metadata["duration"]
-            segment_size = int(ceil(duration) * self.model.frames_per_second)
+            # A clip a sample past the window (e.g. float clip_timestamps) would
+            # round up to more frames than the encoder saw and overrun align.
+            segment_size = min(
+                int(ceil(duration) * self.model.frames_per_second),
+                features.shape[-1],
+            )
             segment_sizes.append(segment_size)
             (
                 subsegments,
