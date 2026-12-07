@@ -1,9 +1,82 @@
 import inspect
 import os
 
+from types import SimpleNamespace
+from unittest.mock import Mock
+
 import numpy as np
+import pytest
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from faster_whisper.tokenizer import Tokenizer
+
+
+@pytest.mark.parametrize(
+    "condition_on_previous_text, clip_timestamps, expected_history",
+    [
+        (True, "0", [[9], [9, 1], [], [3]]),
+        (True, "5,7,9,11", [[9], [9, 1], [], [3]]),
+        (False, "0", [[9], [], [], []]),
+    ],
+    ids=["language-switch", "clip-boundary", "conditioning-disabled"],
+)
+def test_multilingual_decoder_prompt(
+    condition_on_previous_text, clip_timestamps, expected_history
+):
+    """Check the prompt actually sent to the decoder for issue #1476."""
+    model = WhisperModel.__new__(WhisperModel)
+    model.feature_extractor = SimpleNamespace(time_per_frame=1, nb_max_frames=1)
+    model.frames_per_second = 1
+    model.max_length = 448
+    model.logger = Mock()
+    model.encode = Mock()
+    model.model = Mock()
+    languages = ["de", "de", "en", "en"]
+    model.model.detect_language.side_effect = [
+        [[(f"<|{language}|>", 1.0)]] for language in languages
+    ]
+    model.generate_with_fallback = Mock(
+        side_effect=[
+            (SimpleNamespace(sequences_ids=[[token]], no_speech_prob=0.0), 0, 0, 0)
+            for token in range(1, 5)
+        ]
+    )
+    token_ids = {
+        "<|de|>": 100,
+        "<|en|>": 101,
+        "<|startoftranscript|>": 102,
+        "<|transcribe|>": 103,
+        "<|startofprev|>": 104,
+        "<|endoftext|>": 105,
+        "<|notimestamps|>": 106,
+    }
+    backend_tokenizer = Mock()
+    backend_tokenizer.token_to_id.side_effect = token_ids.__getitem__
+    backend_tokenizer.decode.return_value = "text"
+    # The first detection disagrees with the initial language. Keep the seed prompt.
+    tokenizer = Tokenizer(backend_tokenizer, True, task="transcribe", language="en")
+    options = SimpleNamespace(
+        clip_timestamps=clip_timestamps,
+        condition_on_previous_text=condition_on_previous_text,
+        hotwords=None,
+        initial_prompt=[9],
+        multilingual=True,
+        no_speech_threshold=None,
+        prefix=None,
+        prompt_reset_on_temperature=0.5,
+        without_timestamps=True,
+        word_timestamps=False,
+    )
+    frame_count = 11 if clip_timestamps != "0" else 4
+    features = np.zeros((80, frame_count + 1), dtype=np.float32)
+
+    assert len(list(model.generate_segments(features, tokenizer, options, False))) == 4
+    prompts = [call.args[1] for call in model.generate_with_fallback.call_args_list]
+    assert prompts == [
+        ([104, *history] if history else [])
+        + [102, token_ids[f"<|{language}|>"], 103, 106]
+        for language, history in zip(languages, expected_history)
+    ]
 
 
 def test_supported_languages():
