@@ -313,3 +313,17 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert clip["start"] == segment.start
         assert clip["end"] == segment.end
         assert segment.text == transcript
+
+
+def test_batched_word_timestamps_within_audio(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+
+    audio = decode_audio(jfk_path)
+    for duration in (2.05, 7.05, 10.05):
+        clip = audio[: int(duration * 16000)]
+        segments, _ = pipeline.transcribe(clip, word_timestamps=True, vad_filter=False)
+        words = [word for segment in segments for word in segment.words]
+
+        assert words
+        assert words[-1].end <= duration
