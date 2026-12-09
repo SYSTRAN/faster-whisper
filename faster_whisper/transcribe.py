@@ -403,8 +403,8 @@ class BatchedInferencePipeline:
                         min_silence_duration_ms=160,
                     )
                 elif isinstance(vad_parameters, dict):
-                    if "max_speech_duration_s" in vad_parameters.keys():
-                        vad_parameters.pop("max_speech_duration_s")
+                    vad_parameters = dict(vad_parameters)
+                    vad_parameters.pop("max_speech_duration_s", None)
 
                     vad_parameters = VadOptions(
                         **vad_parameters, max_speech_duration_s=chunk_length
@@ -674,6 +674,7 @@ class WhisperModel:
         tokenizer_bytes, preprocessor_bytes = None, None
         if files:
             model_path = model_size_or_path
+            files = dict(files)
             tokenizer_bytes = files.pop("tokenizer.json", None)
             preprocessor_bytes = files.pop("preprocessor_config.json", None)
         elif os.path.isdir(model_size_or_path):
