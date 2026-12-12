@@ -6,7 +6,6 @@ import zlib
 
 from dataclasses import asdict, dataclass
 from inspect import signature
-from math import ceil
 from typing import BinaryIO, Iterable, List, Optional, Tuple, Union
 from warnings import warn
 
@@ -125,7 +124,10 @@ class BatchedInferencePipeline:
         segment_sizes = []
         for chunk_metadata, output in zip(chunks_metadata, outputs):
             duration = chunk_metadata["duration"]
-            segment_size = int(ceil(duration) * self.model.frames_per_second)
+            segment_size = min(
+                self.model.feature_extractor.nb_max_frames,
+                max(0, int(duration * self.model.frames_per_second)),
+            )
             segment_sizes.append(segment_size)
             (
                 subsegments,
