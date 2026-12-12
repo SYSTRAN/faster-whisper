@@ -313,3 +313,43 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert clip["start"] == segment.start
         assert clip["end"] == segment.end
         assert segment.text == transcript
+
+
+def test_batched_word_timestamps_within_audio_duration(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+    full_audio = decode_audio(jfk_path)
+
+    for clip_duration in (5.05, 7.05, 10.05):
+        audio = full_audio[: int(clip_duration * 16000)]
+        segments, info = pipeline.transcribe(
+            audio, word_timestamps=True, vad_filter=False
+        )
+        segments = list(segments)
+
+        assert len(segments) > 0
+        for segment in segments:
+            assert segment.words
+            for word in segment.words:
+                assert 0.0 <= word.start <= word.end <= segment.end
+                assert word.end <= info.duration
+            assert segment.end <= info.duration
+
+    # Sub-frame (<0.01s) and >30s clip_timestamps edge cases should not fail.
+    short_segments, _ = pipeline.transcribe(
+        full_audio[: int(0.005 * 16000)], word_timestamps=True, vad_filter=False
+    )
+    list(short_segments)
+
+    long_audio = np.concatenate([full_audio, full_audio, full_audio, full_audio])
+    long_segments, _ = pipeline.transcribe(
+        long_audio,
+        word_timestamps=True,
+        clip_timestamps=[{"start": 0.0, "end": 35.0}],
+    )
+    long_segments = list(long_segments)
+    assert len(long_segments) > 0
+    for segment in long_segments:
+        assert segment.end <= 30.0
+        if segment.words:
+            assert segment.words[-1].end <= 30.0
