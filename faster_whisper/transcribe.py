@@ -1575,15 +1575,20 @@ class WhisperModel:
     ) -> List[int]:
         prompt = []
 
-        if previous_tokens or (hotwords and not prefix):
+        max_prev_tokens = min(
+            self.max_length // 2 - 1,
+            self.max_length - 2 - len(tokenizer.sot_sequence) - int(without_timestamps),
+        )
+        if (previous_tokens or (hotwords and not prefix)) and max_prev_tokens > 0:
             prompt.append(tokenizer.sot_prev)
             if hotwords and not prefix:
-                hotwords_tokens = tokenizer.encode(" " + hotwords.strip())
-                if len(hotwords_tokens) >= self.max_length // 2:
-                    hotwords_tokens = hotwords_tokens[: self.max_length // 2 - 1]
+                hotwords_tokens = tokenizer.encode(" " + hotwords.strip())[
+                    :max_prev_tokens
+                ]
                 prompt.extend(hotwords_tokens)
-            if previous_tokens:
-                prompt.extend(previous_tokens[-(self.max_length // 2 - 1) :])
+                max_prev_tokens -= len(hotwords_tokens)
+            if previous_tokens and max_prev_tokens > 0:
+                prompt.extend(previous_tokens[-max_prev_tokens:])
 
         prompt.extend(tokenizer.sot_sequence)
 
@@ -1592,11 +1597,15 @@ class WhisperModel:
 
         if prefix:
             prefix_tokens = tokenizer.encode(" " + prefix.strip())
-            if len(prefix_tokens) >= self.max_length // 2:
-                prefix_tokens = prefix_tokens[: self.max_length // 2 - 1]
-            if not without_timestamps:
-                prompt.append(tokenizer.timestamp_begin)
-            prompt.extend(prefix_tokens)
+            extra_tokens = 0 if without_timestamps else 1
+            max_prefix_tokens = min(
+                self.max_length // 2 - 1 - extra_tokens,
+                self.max_length - 1 - len(prompt) - extra_tokens,
+            )
+            if max_prefix_tokens > 0:
+                if not without_timestamps:
+                    prompt.append(tokenizer.timestamp_begin)
+                prompt.extend(prefix_tokens[:max_prefix_tokens])
 
         return prompt
 

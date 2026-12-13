@@ -1,9 +1,13 @@
 import inspect
 import os
 
+from types import SimpleNamespace
+
 import numpy as np
+import pytest
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from faster_whisper.transcribe import TranscriptionOptions
 
 
 def test_supported_languages():
@@ -313,3 +317,327 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert clip["start"] == segment.start
         assert clip["end"] == segment.end
         assert segment.text == transcript
+
+
+class _DummyTokenizer:
+    def __init__(self, multilingual=True):
+        self.sot = 50258
+        self.language = 50259 if multilingual else None
+        self.task = 50359 if multilingual else None
+        self.sot_prev = 50361
+        self.no_timestamps = 50363
+        self.timestamp_begin = 50364
+        self._vocab = {}
+        self.tokenizer = SimpleNamespace(
+            token_to_id=lambda tok: {"<|en|>": 50259, "<|fr|>": 50265}.get(tok)
+        )
+
+    @property
+    def sot_sequence(self):
+        sequence = [self.sot]
+        if self.language is not None:
+            sequence.append(self.language)
+        if self.task is not None:
+            sequence.append(self.task)
+        return sequence
+
+    def encode(self, text):
+        tokens = []
+        for piece in text.split():
+            if piece not in self._vocab:
+                self._vocab[piece] = 100 + len(self._vocab)
+            tokens.append(self._vocab[piece])
+        return tokens
+
+    def decode(self, tokens):
+        return " ".join(str(t) for t in tokens)
+
+
+def _make_offline_whisper_model(max_length=448):
+    model = WhisperModel.__new__(WhisperModel)
+    model.max_length = max_length
+    model.time_precision = 0.02
+    return model
+
+
+def _ct2_prompt_length(prompt, tokenizer):
+    idx = prompt.index(tokenizer.sot)
+    while idx < len(prompt) and tokenizer.sot <= prompt[idx] <= tokenizer.no_timestamps:
+        idx += 1
+    return idx
+
+
+def test_get_prompt_shared_context_budget():
+    model = _make_offline_whisper_model()
+    tokenizer = _DummyTokenizer(multilingual=True)
+    max_prev = model.max_length // 2 - 1
+
+    # Short inputs fit completely and preserve exact order.
+    short_hotwords = "h0 h1 h2"
+    short_prev = [1, 2, 3, 4]
+    prompt = model.get_prompt(
+        tokenizer,
+        previous_tokens=short_prev,
+        hotwords=short_hotwords,
+    )
+    assert prompt == (
+        [tokenizer.sot_prev]
+        + tokenizer.encode(" " + short_hotwords)
+        + short_prev
+        + tokenizer.sot_sequence
+    )
+
+    # Partial overflow keeps all hotwords first and the most recent previous tokens.
+    hotwords_100 = " ".join(f"hw{i}" for i in range(100))
+    prev_200 = list(range(1000, 1200))
+    prompt = model.get_prompt(
+        tokenizer,
+        previous_tokens=prev_200,
+        hotwords=hotwords_100,
+    )
+    expected_hw = tokenizer.encode(" " + hotwords_100)
+    expected_prev = prev_200[-(max_prev - len(expected_hw)) :]
+    assert prompt == (
+        [tokenizer.sot_prev] + expected_hw + expected_prev + tokenizer.sot_sequence
+    )
+    assert len(prompt) == 1 + max_prev + len(tokenizer.sot_sequence)
+
+    # Full overflow keeps capped hotwords and drops previous tokens cleanly.
+    hotwords_300 = " ".join(f"longhw{i}" for i in range(300))
+    prev_300 = list(range(2000, 2300))
+    for multilingual in (False, True):
+        tok = _DummyTokenizer(multilingual=multilingual)
+        expected_hw_tok = tok.encode(" " + hotwords_300)[:max_prev]
+        for without_timestamps in (False, True):
+            prompt = model.get_prompt(
+                tok,
+                previous_tokens=prev_300,
+                without_timestamps=without_timestamps,
+                hotwords=hotwords_300,
+            )
+            expected = [tok.sot_prev] + expected_hw_tok + tok.sot_sequence
+            if without_timestamps:
+                expected.append(tok.no_timestamps)
+            assert prompt == expected
+            assert len(prompt) < model.max_length
+            start_step = _ct2_prompt_length(prompt, tok) - 1
+            assert min(model.max_length // 2, model.max_length - start_step) > 200
+
+    # Small custom max_length still keeps prompt strictly under max_length.
+    tiny_model_6 = _make_offline_whisper_model(max_length=6)
+    prompt_6 = tiny_model_6.get_prompt(
+        tokenizer,
+        previous_tokens=[1, 2, 3],
+        without_timestamps=True,
+    )
+    assert prompt_6 == tokenizer.sot_sequence + [tokenizer.no_timestamps]
+    assert len(prompt_6) <= tiny_model_6.max_length - 1
+
+    tiny_model_8 = _make_offline_whisper_model(max_length=8)
+    prompt_8 = tiny_model_8.get_prompt(
+        tokenizer,
+        previous_tokens=[1, 2, 3],
+        without_timestamps=True,
+    )
+    assert prompt_8 == (
+        [tokenizer.sot_prev, 2, 3] + tokenizer.sot_sequence + [tokenizer.no_timestamps]
+    )
+    assert len(prompt_8) <= tiny_model_8.max_length - 1
+
+
+@pytest.mark.parametrize("multilingual", [False, True])
+@pytest.mark.parametrize("without_timestamps", [False, True])
+def test_get_prompt_prefix_respects_max_length(multilingual, without_timestamps):
+    model = _make_offline_whisper_model()
+    tokenizer = _DummyTokenizer(multilingual=multilingual)
+    max_prev = model.max_length // 2 - 1
+    long_prev = list(range(1000, 1300))
+    long_prefix = " ".join(f"p{i}" for i in range(300))
+    all_prefix_tokens = tokenizer.encode(" " + long_prefix)
+
+    # Long previous_tokens + long prefix retains maximum safe prefix content.
+    prompt = model.get_prompt(
+        tokenizer,
+        previous_tokens=long_prev,
+        without_timestamps=without_timestamps,
+        prefix=long_prefix,
+    )
+    expected_base = (
+        [tokenizer.sot_prev] + long_prev[-max_prev:] + tokenizer.sot_sequence
+    )
+    if without_timestamps:
+        expected_base.append(tokenizer.no_timestamps)
+    else:
+        expected_base.append(tokenizer.timestamp_begin)
+    expected_prefix_len = model.max_length - 1 - len(expected_base)
+    assert prompt == expected_base + all_prefix_tokens[:expected_prefix_len]
+    assert len(prompt) == model.max_length - 1
+    prompt_length = _ct2_prompt_length(prompt, tokenizer)
+    start_step = prompt_length - 1
+    prefix_ids_len = len(prompt) - prompt_length
+    decoding_max_length = min(model.max_length // 2, model.max_length - start_step)
+    assert decoding_max_length > 0
+    assert prefix_ids_len < decoding_max_length
+
+    # Empty previous_tokens + long prefix retains full half-window budget minus 1 step.
+    prompt_no_prev = model.get_prompt(
+        tokenizer,
+        previous_tokens=[],
+        without_timestamps=without_timestamps,
+        prefix=long_prefix,
+    )
+    expected_no_prev_base = list(tokenizer.sot_sequence)
+    if without_timestamps:
+        expected_no_prev_base.append(tokenizer.no_timestamps)
+        expected_no_prev_len = model.max_length // 2 - 1
+    else:
+        expected_no_prev_base.append(tokenizer.timestamp_begin)
+        expected_no_prev_len = model.max_length // 2 - 2
+    assert (
+        prompt_no_prev
+        == expected_no_prev_base + all_prefix_tokens[:expected_no_prev_len]
+    )
+    prompt_length_no_prev = _ct2_prompt_length(prompt_no_prev, tokenizer)
+    start_step_no_prev = prompt_length_no_prev - 1
+    prefix_ids_len_no_prev = len(prompt_no_prev) - prompt_length_no_prev
+    decoding_max_length_no_prev = min(
+        model.max_length // 2, model.max_length - start_step_no_prev
+    )
+    assert prefix_ids_len_no_prev == decoding_max_length_no_prev - 1
+
+    # Hotwords remain ignored when prefix is supplied.
+    short_prefix = "p0 p1"
+    prompt_with_hw = model.get_prompt(
+        tokenizer,
+        previous_tokens=[1, 2],
+        without_timestamps=without_timestamps,
+        prefix=short_prefix,
+        hotwords="ignored_hw",
+    )
+    expected = [tokenizer.sot_prev, 1, 2] + tokenizer.sot_sequence
+    if without_timestamps:
+        expected.append(tokenizer.no_timestamps)
+    else:
+        expected.append(tokenizer.timestamp_begin)
+    expected.extend(tokenizer.encode(" " + short_prefix))
+    assert prompt_with_hw == expected
+
+
+@pytest.mark.parametrize("multilingual", [False, True])
+def test_long_initial_prompt_and_hotwords_leave_decoding_room(multilingual):
+    tokenizer = _DummyTokenizer(multilingual=multilingual)
+    recorded_prompts = []
+
+    class _FakeCT2Whisper:
+        def detect_language(self, encoder_output):
+            return [[("<|fr|>", 0.99)]]
+
+        def generate(self, encoder_output, prompts, **kwargs):
+            max_length = kwargs["max_length"]
+            for prompt in prompts:
+                recorded_prompts.append(prompt)
+                prompt_length = _ct2_prompt_length(prompt, tokenizer)
+                start_step = prompt_length - 1
+                if start_step >= 448:
+                    raise ValueError("The maximum decoding length must be > 0")
+                decoding_max_length = min(max_length // 2, max_length - start_step)
+                if decoding_max_length <= 0:
+                    raise ValueError("The maximum decoding length must be > 0")
+                if decoding_max_length <= 1:
+                    # Mirrors CTranslate2 emitting only <|0.00|> when 1 step remains.
+                    return [
+                        SimpleNamespace(
+                            sequences_ids=[[tokenizer.timestamp_begin]],
+                            scores=[-0.1],
+                            no_speech_prob=0.0,
+                        )
+                    ]
+            return [
+                SimpleNamespace(
+                    sequences_ids=[[101, 102]],
+                    scores=[-0.1],
+                    no_speech_prob=0.0,
+                )
+            ]
+
+    model = _make_offline_whisper_model()
+    model.model = _FakeCT2Whisper()
+    model.encode = lambda features: features
+
+    long_prompt = " ".join(f"hello{i}" for i in range(300))
+    long_hotwords = " ".join(f"world{i}" for i in range(300))
+    options = TranscriptionOptions(
+        beam_size=1,
+        best_of=1,
+        patience=1.0,
+        length_penalty=1.0,
+        repetition_penalty=1.0,
+        no_repeat_ngram_size=0,
+        log_prob_threshold=-1.0,
+        no_speech_threshold=0.6,
+        compression_ratio_threshold=2.4,
+        condition_on_previous_text=True,
+        prompt_reset_on_temperature=0.5,
+        temperatures=[0.0],
+        initial_prompt=long_prompt,
+        prefix=None,
+        suppress_blank=True,
+        suppress_tokens=[-1],
+        without_timestamps=True,
+        max_initial_timestamp=1.0,
+        word_timestamps=False,
+        prepend_punctuations="",
+        append_punctuations="",
+        multilingual=multilingual,
+        max_new_tokens=None,
+        clip_timestamps="0",
+        hallucination_silence_threshold=None,
+        hotwords=long_hotwords,
+    )
+
+    pipeline = BatchedInferencePipeline(model)
+    _, outputs = pipeline.generate_segment_batched(
+        np.zeros((1, 80, 3000), dtype=np.float32),
+        tokenizer,
+        options,
+    )
+    assert outputs[0]["tokens"] == [101, 102]
+    if multilingual:
+        sot_idx = recorded_prompts[0].index(tokenizer.sot)
+        assert recorded_prompts[0][sot_idx + 1] == 50265
+
+    # Explicit max_new_tokens fits cleanly when context shares the half-window budget,
+    # and still raises ValueError when prompt + max_new_tokens exceeds model.max_length.
+    options.max_new_tokens = 50
+    _, outputs = pipeline.generate_segment_batched(
+        np.zeros((1, 80, 3000), dtype=np.float32),
+        tokenizer,
+        options,
+    )
+    assert outputs[0]["tokens"] == [101, 102]
+
+    options.max_new_tokens = 300
+    with pytest.raises(ValueError, match="exceeds the `max_length`"):
+        pipeline.generate_segment_batched(
+            np.zeros((1, 80, 3000), dtype=np.float32),
+            tokenizer,
+            options,
+        )
+
+    options.max_new_tokens = None
+    options.without_timestamps = False
+    prompt = model.get_prompt(
+        tokenizer,
+        previous_tokens=tokenizer.encode(" " + long_prompt),
+        without_timestamps=False,
+        hotwords=long_hotwords,
+    )
+    result, _, _, _ = model.generate_with_fallback(
+        np.zeros((1, 80, 3000), dtype=np.float32),
+        prompt,
+        tokenizer,
+        options,
+    )
+    assert result.sequences_ids[0] == [101, 102]
+    assert len(recorded_prompts) == 3
+    assert all(len(p) < model.max_length for p in recorded_prompts)
