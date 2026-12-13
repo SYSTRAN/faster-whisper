@@ -125,7 +125,11 @@ class BatchedInferencePipeline:
         segment_sizes = []
         for chunk_metadata, output in zip(chunks_metadata, outputs):
             duration = chunk_metadata["duration"]
-            segment_size = int(ceil(duration) * self.model.frames_per_second)
+            # clips over 30 s were trimmed to one window by pad_or_trim
+            segment_size = min(
+                int(ceil(duration) * self.model.frames_per_second),
+                self.model.feature_extractor.nb_max_frames,
+            )
             segment_sizes.append(segment_size)
             (
                 subsegments,
