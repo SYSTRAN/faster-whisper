@@ -124,7 +124,7 @@ class BatchedInferencePipeline:
         segment_sizes = []
         for chunk_metadata, output in zip(chunks_metadata, outputs):
             duration = chunk_metadata["duration"]
-            segment_size = int(duration * self.model.frames_per_second)
+            segment_size = max(8, int(duration * self.model.frames_per_second))
             segment_sizes.append(segment_size)
             (
                 subsegments,
