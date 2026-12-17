@@ -168,6 +168,18 @@ for segment in segments:
     print("[%.2fs -> %.2fs] %s" % (segment.start, segment.end, segment.text))
 ```
 
+If batched transcription returns long segments, enable timestamp tokens with
+`without_timestamps=False`. This lets the model split a batch chunk into
+shorter segments at the timestamps it predicts.
+
+```python
+segments, _ = batched_model.transcribe(
+    "audio.mp3", batch_size=16, without_timestamps=False
+)
+for segment in segments:
+    print("[%.2fs -> %.2fs] %s" % (segment.start, segment.end, segment.text))
+```
+
 ### Faster Distil-Whisper
 
 The Distil-Whisper checkpoints are compatible with the Faster-Whisper package. In particular, the latest [distil-large-v3](https://huggingface.co/distil-whisper/distil-large-v3)
