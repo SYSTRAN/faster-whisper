@@ -197,7 +197,7 @@ class FeatureExtractor:
 
     def __call__(self, waveform: np.ndarray, padding=160, chunk_length=None):
         """
-        Compute the log-Mel spectrogram of the provided audio.
+        Compute log-Mel spectrograms for a waveform or a batch of waveforms.
         """
 
         if chunk_length is not None:
@@ -208,7 +208,8 @@ class FeatureExtractor:
             waveform = waveform.astype(np.float32)
 
         if padding:
-            waveform = np.pad(waveform, (0, padding))
+            pad_width = [(0, 0)] * (waveform.ndim - 1) + [(0, padding)]
+            waveform = np.pad(waveform, pad_width)
 
         window = np.hanning(self.n_fft + 1)[:-1].astype("float32")
 
@@ -224,7 +225,8 @@ class FeatureExtractor:
         mel_spec = self.mel_filters @ magnitudes
 
         log_spec = np.log10(np.clip(mel_spec, a_min=1e-10, a_max=None))
-        log_spec = np.maximum(log_spec, log_spec.max() - 8.0)
+        peak = log_spec.max(axis=(-2, -1), keepdims=True)
+        log_spec = np.maximum(log_spec, peak - 8.0)
         log_spec = (log_spec + 4.0) / 4.0
 
         return log_spec
