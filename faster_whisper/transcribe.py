@@ -6,7 +6,6 @@ import zlib
 
 from dataclasses import asdict, dataclass
 from inspect import signature
-from math import ceil
 from typing import BinaryIO, Iterable, List, Optional, Tuple, Union
 from warnings import warn
 
@@ -127,7 +126,7 @@ class BatchedInferencePipeline:
             duration = chunk_metadata["duration"]
             # clips over 30 s were trimmed to one window by pad_or_trim
             segment_size = min(
-                int(ceil(duration) * self.model.frames_per_second),
+                max(8, int(duration * self.model.frames_per_second)),
                 self.model.feature_extractor.nb_max_frames,
             )
             segment_sizes.append(segment_size)

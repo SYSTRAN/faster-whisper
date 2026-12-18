@@ -245,7 +245,7 @@ def test_transcribe_signature():
 
 
 def test_monotonic_timestamps(physcisworks_path):
-    model = WhisperModel("base")
+    model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model=model)
 
     segments, info = model.transcribe(physcisworks_path, word_timestamps=True)
@@ -330,3 +330,17 @@ def test_cliptimestamps_longer_than_window_word_timestamps(physcisworks_path):
     words = [word for segment in segments for word in segment.words]
     assert len(words) > 0
     assert all(word.end <= 30.0 for word in words)
+
+
+def test_batched_word_timestamps_within_audio(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+
+    audio = decode_audio(jfk_path)
+    for duration in (2.05, 7.05, 10.05):
+        clip = audio[: int(duration * 16000)]
+        segments, _ = pipeline.transcribe(clip, word_timestamps=True, vad_filter=False)
+        words = [word for segment in segments for word in segment.words]
+
+        assert words
+        assert words[-1].end <= duration
