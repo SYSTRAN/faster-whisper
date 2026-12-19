@@ -343,6 +343,7 @@ class BatchedInferencePipeline:
                 "end" keys that specify the start and end of the voiced region within
                 `chunk_length` boundary. vad_filter will be ignored if clip_timestamps is used.
             batch_size: the maximum number of parallel requests to model for decoding.
+                Must be greater than zero.
             hotwords:
                 Hotwords/hint phrases to the model. Has no effect if prefix is not None.
             language_detection_threshold: If the maximum probability of the language tokens is
@@ -374,6 +375,9 @@ class BatchedInferencePipeline:
             - a generator over transcribed segments
             - an instance of TranscriptionInfo
         """
+
+        if batch_size <= 0:
+            raise ValueError("batch_size must be greater than zero")
 
         sampling_rate = self.model.feature_extractor.sampling_rate
 

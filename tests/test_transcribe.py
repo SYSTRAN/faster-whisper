@@ -2,6 +2,7 @@ import inspect
 import os
 
 import numpy as np
+import pytest
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
 
@@ -57,6 +58,13 @@ def test_transcribe(jfk_path):
         " And so my fellow Americans ask not what your country can do for you, "
         "ask what you can do for your country."
     )
+
+
+@pytest.mark.parametrize("batch_size", [0, -1])
+def test_batched_transcribe_rejects_non_positive_batch_size(jfk_path, batch_size):
+    pipeline = BatchedInferencePipeline(model=WhisperModel("tiny"))
+    with pytest.raises(ValueError, match="batch_size"):
+        pipeline.transcribe(jfk_path, batch_size=batch_size)
 
 
 def test_batched_transcribe(physcisworks_path):
