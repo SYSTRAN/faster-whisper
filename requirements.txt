@@ -2,5 +2,6 @@ ctranslate2>=4.0,<5
 huggingface_hub>=0.23
 tokenizers>=0.13,<1
 onnxruntime>=1.14,<2 
-av>=11
+av>=18.0.0; python_version >= "3.11"
+av>=11; python_version < "3.11"
 tqdm
