@@ -155,8 +155,13 @@ def get_speech_timestamps(
                     current_speech["end"] = cur_sample
                     speeches.append(current_speech)
                     current_speech = {}
+                    if temp_end or speech_prob < neg_threshold:
+                        # The cut is inside a pause: wait for speech to return.
+                        triggered = False
+                    else:
+                        # Speech goes on: keep it in the next chunk.
+                        current_speech["start"] = cur_sample
                     prev_end = next_start = temp_end = 0
-                    triggered = False
                     possible_ends = []
                     continue
 
