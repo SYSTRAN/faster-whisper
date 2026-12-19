@@ -251,6 +251,7 @@ Here is a non exhaustive list of open-source projects using faster-whisper. Feel
 * [Faster-Whisper-Transcriber](https://github.com/BBC-Esq/ctranslate2-faster-whisper-transcriber) is a simple but reliable voice transcriber that provides a user-friendly interface.
 * [Open-dubbing](https://github.com/softcatala/open-dubbing) is open dubbing is an AI dubbing system which uses machine learning models to automatically translate and synchronize audio dialogue into different languages.
 * [Whisper-FastAPI](https://github.com/heimoshuiyu/whisper-fastapi) whisper-fastapi is a very simple script that provides an API backend compatible with OpenAI, HomeAssistant, and Konele (Android voice typing) formats.
+* [Whisper Transcriber Suite](https://github.com/Milomilo777/whisper-transcriber-suite) is a free desktop app for Windows and macOS (Linux from source) that transcribes and subtitles audio and video locally with faster-whisper, with batch queues, live captions, speaker labels and SRT/VTT/DOCX export.
 
 ## Model conversion
 
