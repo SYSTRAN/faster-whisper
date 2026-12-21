@@ -1,5 +1,7 @@
 import inspect
+import io
 import os
+import wave
 
 import numpy as np
 
@@ -139,6 +141,19 @@ def test_vad(jfk_path):
     assert info.vad_options.speech_pad_ms == 200
 
 
+def test_decode_audio_pcm16():
+    samples = np.arange(-32768, 32768, dtype="<i2")
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 2, 16000, len(samples), "NONE", "not compressed"))
+        wav.writeframes(samples.tobytes())
+
+    audio.seek(0)
+    decoded = decode_audio(audio)
+    assert decoded.dtype == np.float32
+    np.testing.assert_array_equal(decoded, samples.astype(np.float32) / 32768.0)
+
+
 def test_stereo_diarization(data_dir):
     model = WhisperModel("tiny")
 
@@ -245,7 +260,7 @@ def test_transcribe_signature():
 
 
 def test_monotonic_timestamps(physcisworks_path):
-    model = WhisperModel("base")
+    model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model=model)
 
     segments, info = model.transcribe(physcisworks_path, word_timestamps=True)
@@ -313,3 +328,17 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert clip["start"] == segment.start
         assert clip["end"] == segment.end
         assert segment.text == transcript
+
+
+def test_batched_word_timestamps_within_audio(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+
+    audio = decode_audio(jfk_path)
+    for duration in (2.05, 7.05, 10.05):
+        clip = audio[: int(duration * 16000)]
+        segments, _ = pipeline.transcribe(clip, word_timestamps=True, vad_filter=False)
+        words = [word for segment in segments for word in segment.words]
+
+        assert words
+        assert words[-1].end <= duration
