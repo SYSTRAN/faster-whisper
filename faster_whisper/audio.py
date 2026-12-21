@@ -17,9 +17,8 @@ import numpy as np
 
 # `metadata_errors` was removed in PyAV 19; pass it only for older versions
 # to preserve the previous behavior.
-_AV_OPEN_KWARGS = (
-    {"metadata_errors": "ignore"} if int(av.__version__.split(".")[0]) < 19 else {}
-)
+_AV_MAJOR_VERSION = int(av.__version__.split(".")[0])
+_AV_OPEN_KWARGS = {"metadata_errors": "ignore"} if _AV_MAJOR_VERSION < 19 else {}
 
 
 def decode_audio(
@@ -60,14 +59,11 @@ def decode_audio(
             dtype = array.dtype
             raw_buffer.write(array)
 
-    # It appears that some objects related to the resampler are not freed
-    # unless the garbage collector is manually run.
-    # https://github.com/SYSTRAN/faster-whisper/issues/390
-    # note that this slows down loading the audio a little bit
-    # if that is a concern, please use ffmpeg directly as in here:
-    # https://github.com/openai/whisper/blob/25639fc/whisper/audio.py#L25-L62
-    del resampler
-    gc.collect()
+    # Older PyAV releases retain resampler objects until a full GC (#390).
+    # PyAV 18 broke the filter graph reference cycle (PyAV-Org/PyAV#2285).
+    if _AV_MAJOR_VERSION < 18:
+        del resampler
+        gc.collect()
 
     audio = np.frombuffer(raw_buffer.getbuffer(), dtype=dtype)
 
