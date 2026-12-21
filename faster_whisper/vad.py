@@ -135,10 +135,13 @@ def get_speech_timestamps(
                 next_start = prev_end + dur
 
                 if next_start < prev_end + cur_sample:
+                    # The chunk goes on: keep the start of a pause in progress
+                    # so its silence timer is not restarted.
                     current_speech["start"] = next_start
                 else:
                     triggered = False
-                prev_end = next_start = temp_end = 0
+                    temp_end = 0
+                prev_end = next_start = 0
                 possible_ends = []
             else:
                 if prev_end:
@@ -147,9 +150,12 @@ def get_speech_timestamps(
                     current_speech = {}
                     if next_start < prev_end:
                         triggered = False
+                        temp_end = 0
                     else:
+                        # The chunk goes on: keep the start of a pause in
+                        # progress so its silence timer is not restarted.
                         current_speech["start"] = next_start
-                    prev_end = next_start = temp_end = 0
+                    prev_end = next_start = 0
                     possible_ends = []
                 else:
                     current_speech["end"] = cur_sample
