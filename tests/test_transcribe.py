@@ -1,5 +1,7 @@
 import inspect
+import io
 import os
+import wave
 
 import numpy as np
 
@@ -137,6 +139,19 @@ def test_vad(jfk_path):
 
     assert info.vad_options.min_silence_duration_ms == 500
     assert info.vad_options.speech_pad_ms == 200
+
+
+def test_decode_audio_pcm16():
+    samples = np.arange(-32768, 32768, dtype="<i2")
+    audio = io.BytesIO()
+    with wave.open(audio, "wb") as wav:
+        wav.setparams((1, 2, 16000, len(samples), "NONE", "not compressed"))
+        wav.writeframes(samples.tobytes())
+
+    audio.seek(0)
+    decoded = decode_audio(audio)
+    assert decoded.dtype == np.float32
+    np.testing.assert_array_equal(decoded, samples.astype(np.float32) / 32768.0)
 
 
 def test_stereo_diarization(data_dir):
