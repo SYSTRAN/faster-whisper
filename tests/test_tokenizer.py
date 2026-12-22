@@ -119,3 +119,40 @@ def test_split_on_unicode():
 
     assert words == [" elle", " est", " l", "'", "\ufffd", "é", "rit", "oire"]
     assert word_tokens == [[8404], [871], [287], [6], [246], [526], [3210], [20378]]
+
+
+def test_get_suppressed_tokens_does_not_mutate_input_and_handles_none():
+    class DummyTokenizer:
+        non_speech_tokens = (100, 101)
+        transcribe = 50359
+        translate = 50358
+        sot = 50258
+        sot_prev = 50361
+        sot_lm = 50360
+        no_speech = 50362
+
+    tokenizer = DummyTokenizer()
+
+    user_tokens = [13]
+    result = get_suppressed_tokens(tokenizer, user_tokens)
+    assert user_tokens == [13]
+    assert result == (13, 50258, 50358, 50359, 50360, 50361, 50362)
+
+    assert get_suppressed_tokens(tokenizer, None) == (
+        50258,
+        50358,
+        50359,
+        50360,
+        50361,
+        50362,
+    )
+    assert get_suppressed_tokens(tokenizer, [-1]) == (
+        100,
+        101,
+        50258,
+        50358,
+        50359,
+        50360,
+        50361,
+        50362,
+    )
