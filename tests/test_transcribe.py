@@ -229,6 +229,29 @@ def test_multilingual_transcription(data_dir):
     )
 
 
+def test_batched_initial_prompt(data_dir, monkeypatch):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model)
+    audio = decode_audio(os.path.join(data_dir, "hotwords.mp3"))
+
+    get_prompt = model.get_prompt
+    previous = []
+
+    def record_prompt(tokenizer, previous_tokens, **kwargs):
+        previous.append(previous_tokens)
+        return get_prompt(tokenizer, previous_tokens, **kwargs)
+
+    monkeypatch.setattr(model, "get_prompt", record_prompt)
+    for prompt in ("ComfyUI", "  ComfyUI ", ""):
+        segments, _ = pipeline.transcribe(
+            audio, language="en", vad_filter=False, initial_prompt=prompt
+        )
+        list(segments)
+
+    expected = model.hf_tokenizer.encode(" ComfyUI", add_special_tokens=False).ids
+    assert previous == [expected, expected, []]
+
+
 def test_hotwords(data_dir):
     model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model)
