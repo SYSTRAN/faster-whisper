@@ -1573,16 +1573,22 @@ class WhisperModel:
         hotwords: Optional[str] = None,
     ) -> List[int]:
         prompt = []
+        # Hotwords and previous text share one half-window budget. Capping each
+        # part on its own, then adding a prefix, uses every decoder position.
+        # CTranslate2 then refuses to generate, and timestamped transcription
+        # drops the segment.
+        context_budget = self.max_length // 2 - 1
 
         if previous_tokens or (hotwords and not prefix):
             prompt.append(tokenizer.sot_prev)
             if hotwords and not prefix:
                 hotwords_tokens = tokenizer.encode(" " + hotwords.strip())
-                if len(hotwords_tokens) >= self.max_length // 2:
-                    hotwords_tokens = hotwords_tokens[: self.max_length // 2 - 1]
+                hotwords_tokens = hotwords_tokens[:context_budget]
                 prompt.extend(hotwords_tokens)
-            if previous_tokens:
-                prompt.extend(previous_tokens[-(self.max_length // 2 - 1) :])
+                context_budget -= len(hotwords_tokens)
+            # [-0:] would keep every previous token, so skip an empty remainder.
+            if previous_tokens and context_budget > 0:
+                prompt.extend(previous_tokens[-context_budget:])
 
         prompt.extend(tokenizer.sot_sequence)
 
@@ -1591,11 +1597,17 @@ class WhisperModel:
 
         if prefix:
             prefix_tokens = tokenizer.encode(" " + prefix.strip())
-            if len(prefix_tokens) >= self.max_length // 2:
-                prefix_tokens = prefix_tokens[: self.max_length // 2 - 1]
             if not without_timestamps:
                 prompt.append(tokenizer.timestamp_begin)
-            prompt.extend(prefix_tokens)
+            # Leave one position so max_length - len(prompt) stays above 0.
+            prefix_budget = max(
+                0,
+                min(
+                    self.max_length // 2 - 1,
+                    self.max_length - len(prompt) - 1,
+                ),
+            )
+            prompt.extend(prefix_tokens[:prefix_budget])
 
         return prompt
 
