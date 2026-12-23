@@ -511,10 +511,6 @@ class BatchedInferencePipeline:
             language=language,
         )
 
-        features = (
-            np.stack([pad_or_trim(feature) for feature in features]) if features else []
-        )
-
         options = TranscriptionOptions(
             beam_size=beam_size,
             best_of=best_of,
@@ -583,8 +579,10 @@ class BatchedInferencePipeline:
         pbar = tqdm(total=len(features), disable=not log_progress, position=0)
         seg_idx = 0
         for i in range(0, len(features), batch_size):
+            # Only pad the current batch to the encoder's 30-second window.
+            batch = features[i : i + batch_size]
             results = self.forward(
-                features[i : i + batch_size],
+                np.stack([pad_or_trim(feature) for feature in batch]),
                 tokenizer,
                 chunks_metadata[i : i + batch_size],
                 options,
