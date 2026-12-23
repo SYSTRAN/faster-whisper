@@ -229,6 +229,27 @@ def test_multilingual_transcription(data_dir):
     )
 
 
+def test_batched_multilingual_word_timestamps(data_dir):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model)
+
+    # English followed by German
+    audio = decode_audio(os.path.join(data_dir, "multilingual.mp3"))
+
+    # words should be split according to the language detected in each chunk,
+    # not the language of the whole transcription
+    for language in ("en", "zh"):
+        segments, _ = pipeline.transcribe(
+            audio, language=language, multilingual=True, word_timestamps=True
+        )
+        segments = list(segments)
+
+        assert len(segments) == 2
+        for segment in segments:
+            words = [word.word for word in segment.words]
+            assert words == [" " + word for word in segment.text.split()]
+
+
 def test_hotwords(data_dir):
     model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model)

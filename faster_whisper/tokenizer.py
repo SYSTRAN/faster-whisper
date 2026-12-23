@@ -154,9 +154,10 @@ class Tokenizer:
         return tuple(sorted(result))
 
     def split_to_word_tokens(
-        self, tokens: List[int]
+        self, tokens: List[int], language_code: Optional[str] = None
     ) -> Tuple[List[str], List[List[int]]]:
-        if self.language_code in {"zh", "ja", "th", "lo", "my", "yue"}:
+        language_code = language_code or self.language_code
+        if language_code in {"zh", "ja", "th", "lo", "my", "yue"}:
             # These languages don't typically use spaces, so it is difficult to split words
             # without morpheme analysis. Here, we instead split words at any
             # position where the tokens are decoded as valid unicode points
