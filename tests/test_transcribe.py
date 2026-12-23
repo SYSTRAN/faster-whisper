@@ -3,9 +3,12 @@ import io
 import os
 import wave
 
+from unittest.mock import patch
+
 import numpy as np
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from faster_whisper.audio import pad_or_trim
 
 
 def test_supported_languages():
@@ -305,6 +308,22 @@ def test_cliptimestamps_segments(jfk_path):
             " And so my fellow Americans ask not what your country can do for you, "
             "ask what you can do for your country."
         )
+
+
+def test_batched_padding_is_limited_to_current_batch(jfk_path):
+    pipeline = BatchedInferencePipeline(WhisperModel("tiny"))
+    audio = decode_audio(jfk_path)
+    clips = [{"start": 0, "end": 3}, {"start": 3, "end": 7}, {"start": 7, "end": 11}]
+
+    with patch("faster_whisper.transcribe.pad_or_trim", wraps=pad_or_trim) as pad:
+        segments, _ = pipeline.transcribe(
+            audio, language="en", clip_timestamps=clips, batch_size=2
+        )
+        assert pad.call_count == 0
+        assert next(segments).start == 0
+        assert pad.call_count == 2
+        assert [segment.start for segment in segments] == [3, 7]
+        assert pad.call_count == 3
 
 
 def test_cliptimestamps_timings(physcisworks_path):
