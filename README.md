@@ -62,12 +62,11 @@ Unlike openai-whisper, FFmpeg does **not** need to be installed on the system. T
 
 ### GPU
 
-GPU execution requires the following NVIDIA libraries to be installed:
+GPU execution requires the following NVIDIA library to be installed:
 
 * [cuBLAS for CUDA 12](https://developer.nvidia.com/cublas)
-* [cuDNN 9 for CUDA 12](https://developer.nvidia.com/cudnn)
 
-**Note**: The latest versions of `ctranslate2` only support CUDA 12 and cuDNN 9. For CUDA 11 and cuDNN 8, the current workaround is downgrading to the `3.24.0` version of `ctranslate2`, for CUDA 12 and cuDNN 8, downgrade to the `4.4.0` version of `ctranslate2`, (This can be done with `pip install --force-reinstall ctranslate2==4.4.0` or specifying the version in a `requirements.txt`).
+**Note**: The latest versions of `ctranslate2` only support CUDA 12, and cuDNN is no longer needed since version `4.6.3`. Versions `4.5.0` to `4.6.2` also require [cuDNN 9 for CUDA 12](https://developer.nvidia.com/cudnn). For CUDA 11 and cuDNN 8, the current workaround is downgrading to the `3.24.0` version of `ctranslate2`, for CUDA 12 and cuDNN 8, downgrade to the `4.4.0` version of `ctranslate2`, (This can be done with `pip install --force-reinstall ctranslate2==4.4.0` or specifying the version in a `requirements.txt`).
 
 There are multiple ways to install the NVIDIA libraries mentioned above. The recommended way is described in the official NVIDIA documentation, but we also suggest other installation methods below. 
 
@@ -86,9 +85,9 @@ The libraries (cuBLAS, cuDNN) are installed in this official NVIDIA CUDA Docker 
 On Linux these libraries can be installed with `pip`. Note that `LD_LIBRARY_PATH` must be set before launching Python.
 
 ```bash
-pip install nvidia-cublas-cu12 nvidia-cudnn-cu12==9.*
+pip install nvidia-cublas-cu12
 
-export LD_LIBRARY_PATH=$(python3 -c 'import os, nvidia.cublas, nvidia.cudnn; print(os.path.dirname(nvidia.cublas.__path__[0]) + "/cublas/lib:" + os.path.dirname(nvidia.cudnn.__path__[0]) + "/cudnn/lib")')
+export LD_LIBRARY_PATH=$(python3 -c 'import nvidia.cublas; print(nvidia.cublas.__path__[0] + "/lib")')
 ```
 
 #### Download the libraries from Purfview's repository (Windows & Linux)
