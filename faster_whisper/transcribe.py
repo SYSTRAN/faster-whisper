@@ -339,9 +339,9 @@ class BatchedInferencePipeline:
                 Note: It's primarily intended for models that specify a particular chunk length
                       for inference, such as Distil models.
                       Leave this unset unless a model author recommends a specific value.
-            clip_timestamps: Optionally provide list of dictionaries each containing "start" and
-                "end" keys that specify the start and end of the voiced region within
-                `chunk_length` boundary. vad_filter will be ignored if clip_timestamps is used.
+            clip_timestamps: List of dictionaries with "start" and "end" times in seconds
+                from the start of the input audio. Each dictionary selects one clip.
+                vad_filter is ignored when explicit clips are supplied.
             batch_size: the maximum number of parallel requests to model for decoding.
             hotwords:
                 Hotwords/hint phrases to the model. Has no effect if prefix is not None.
@@ -881,9 +881,9 @@ class WhisperModel:
                   for inference, such as Distil models.
                   Leave this unset unless a model author recommends a specific value.
           clip_timestamps:
-            Comma-separated list start,end,start,end,... timestamps (in seconds) of clips to
-             process. The last end timestamp defaults to the end of the file.
-             vad_filter will be ignored if clip_timestamps is used.
+            Flat list or comma-separated string of alternating start and end times in
+            seconds from the start of the input audio. The last end timestamp defaults
+            to the end of the file. vad_filter is ignored when explicit clips are supplied.
           hallucination_silence_threshold:
             When word_timestamps is True, skip silent periods longer than this threshold
              (in seconds) when a possible hallucination is detected
