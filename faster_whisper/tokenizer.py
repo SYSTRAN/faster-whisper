@@ -207,7 +207,14 @@ class Tokenizer:
             special = subword_tokens[0] >= self.eot
             with_space = subword.startswith(" ")
             punctuation = subword.strip() in string.punctuation
-            if special or with_space or punctuation or len(words) == 0:
+            if (
+                special
+                or with_space
+                or punctuation
+                or not words
+                # A danda can end a sentence without a space before the next word.
+                or (words[-1].endswith(("।", "॥")) and subword[:1].isalnum())
+            ):
                 words.append(subword)
                 word_tokens.append(subword_tokens)
             else:
