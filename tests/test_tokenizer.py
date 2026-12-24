@@ -119,3 +119,16 @@ def test_split_on_unicode():
 
     assert words == [" elle", " est", " l", "'", "\ufffd", "é", "rit", "oire"]
     assert word_tokens == [[8404], [871], [287], [6], [246], [526], [3210], [20378]]
+
+
+def test_split_words_after_danda():
+    model = WhisperModel("tiny")
+    tokenizer = Tokenizer(model.hf_tokenizer, True, "transcribe", "ne")
+
+    for mark in ("।", "॥"):
+        tokens = tokenizer.encode(f" आज पानी पर्छ{mark}भोलि घाम लाग्छ।")
+        words, word_tokens = tokenizer.split_to_word_tokens(tokens)
+
+        assert words == [" आज", " पानी", f" पर्छ{mark}", "भोलि", " घाम", " लाग्छ।"]
+        assert [token for group in word_tokens for token in group] == tokens
+        assert [tokenizer.decode(group) for group in word_tokens] == words
