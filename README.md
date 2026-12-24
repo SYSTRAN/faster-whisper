@@ -155,7 +155,7 @@ segments = list(segments)  # The transcription will actually run here.
 ```
 
 ### Batched Transcription
-The following code snippet illustrates how to run batched transcription on an example audio file. `BatchedInferencePipeline.transcribe` is a drop-in replacement for `WhisperModel.transcribe`
+The following code snippet illustrates how to run batched transcription on an example audio file. Both transcription methods return a segment iterator and transcription info. If you pass `clip_timestamps`, use the format for the method you call.
 
 ```python
 from faster_whisper import WhisperModel, BatchedInferencePipeline
@@ -197,6 +197,25 @@ for segment in segments:
     for word in segment.words:
         print("[%.2fs -> %.2fs] %s" % (word.start, word.end, word.word))
 ```
+
+### Transcribe selected time ranges
+
+Use `clip_timestamps` to select regions of the input audio. Both methods take times in seconds from the start of the file.
+
+```python
+# WhisperModel takes a flat list of alternating start and end times.
+segments, info = model.transcribe("audio.mp3", clip_timestamps=[0.0, 5.0, 6.0, 10.0])
+segments = list(segments)
+
+# BatchedInferencePipeline takes a list of dictionaries, one per clip.
+segments, info = batched_model.transcribe(
+    "audio.mp3",
+    clip_timestamps=[{"start": 0.0, "end": 5.0}, {"start": 6.0, "end": 10.0}],
+)
+segments = list(segments)
+```
+
+When you supply explicit clips, the pipeline skips voice activity detection. For batched transcription with the default window size, keep each clip at or below 30 seconds.
 
 ### VAD filter
 
