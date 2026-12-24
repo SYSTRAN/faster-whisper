@@ -60,6 +60,8 @@ For reference, here's the time and memory usage that are required to transcribe 
 
 Unlike openai-whisper, FFmpeg does **not** need to be installed on the system. The audio is decoded with the Python library [PyAV](https://github.com/PyAV-Org/PyAV) which bundles the FFmpeg libraries in its package.
 
+On Windows, if Python exits without an error message during transcription, check the version of `C:\Windows\System32\msvcp140.dll`. An old copy can crash CTranslate2; installing the latest [Visual C++ Redistributable (x64)](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist) updates it.
+
 ### GPU
 
 GPU execution requires the following NVIDIA libraries to be installed:
