@@ -342,3 +342,56 @@ def test_batched_word_timestamps_within_audio(jfk_path):
 
         assert words
         assert words[-1].end <= duration
+
+
+def test_batched_clip_timestamps_clamped_to_audio(jfk_path):
+    model = WhisperModel("tiny")
+    pipeline = BatchedInferencePipeline(model=model)
+
+    audio = decode_audio(jfk_path)
+    duration = len(audio) / 16000
+
+    # End timestamp slightly or substantially past EOF should clamp cleanly
+    segments, info = pipeline.transcribe(
+        audio, clip_timestamps=[{"start": 0.0, "end": duration + 1.0}]
+    )
+    segments = list(segments)
+    assert len(segments) == 1
+    assert info.duration_after_vad == duration
+    assert segments[0].end == duration
+
+    # Partial clip extending past EOF should report actual duration, not requested end
+    segments, info = pipeline.transcribe(
+        audio, clip_timestamps=[{"start": 5.0, "end": duration + 1.0}]
+    )
+    segments = list(segments)
+    assert len(segments) == 1
+    assert info.duration_after_vad == duration - 5.0
+    assert segments[0].end == duration
+
+    # Overlapping clips exceeding total audio duration should not crash when logging
+    segments, info = pipeline.transcribe(
+        audio,
+        clip_timestamps=[
+            {"start": 0.0, "end": 7.0},
+            {"start": 5.0, "end": duration},
+        ],
+    )
+    segments = list(segments)
+    assert len(segments) == 2
+    assert info.duration_after_vad == 13.0
+
+    # Empty and out-of-bounds clips should be dropped rather than hallucinating text
+    segments, info = pipeline.transcribe(
+        audio,
+        clip_timestamps=[
+            {"start": -2.0, "end": -1.0},
+            {"start": 0.0, "end": 2.0},
+            {"start": duration + 1.0, "end": duration + 2.0},
+        ],
+    )
+    segments = list(segments)
+    assert len(segments) == 1
+    assert info.duration_after_vad == 2.0
+    assert segments[0].start == 0.0
+    assert segments[0].end == 2.0

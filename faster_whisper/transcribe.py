@@ -425,9 +425,16 @@ class BatchedInferencePipeline:
 
         else:
             clip_timestamps_provided = True
+            num_samples = audio.shape[0]
             clip_timestamps = [
-                {k: int(v * sampling_rate) for k, v in segment.items()}
+                {
+                    k: max(0, min(num_samples, int(v * sampling_rate)))
+                    for k, v in segment.items()
+                }
                 for segment in clip_timestamps
+            ]
+            clip_timestamps = [
+                clip for clip in clip_timestamps if clip["end"] > clip["start"]
             ]
 
             audio_chunks, chunks_metadata = [], []
@@ -457,7 +464,7 @@ class BatchedInferencePipeline:
 
         self.model.logger.info(
             "VAD filter removed %s of audio",
-            format_timestamp(duration - duration_after_vad),
+            format_timestamp(max(0.0, duration - duration_after_vad)),
         )
 
         features = (
