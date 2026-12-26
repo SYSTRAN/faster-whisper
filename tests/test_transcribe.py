@@ -286,6 +286,21 @@ def test_monotonic_timestamps(physcisworks_path):
     assert segments[-1].end <= info.duration
 
 
+def test_batched_seek_at_frame_boundary(jfk_path):
+    pipeline = BatchedInferencePipeline(WhisperModel("tiny"))
+    audio = decode_audio(jfk_path)
+
+    # 18560 samples is exactly 1.16 seconds, or 116 frames at 100 fps.
+    for start in (18559, 18560, 18561):
+        segments, _ = pipeline.transcribe(
+            audio,
+            language="en",
+            clip_timestamps=[{"start": start / 16000, "end": len(audio) / 16000}],
+            word_timestamps=True,
+        )
+        assert list(segments)[0].seek == start // 160
+
+
 def test_cliptimestamps_segments(jfk_path):
     model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model=model)
