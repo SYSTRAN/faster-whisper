@@ -122,7 +122,10 @@ class BatchedInferencePipeline:
 
         segmented_outputs = []
         segment_sizes = []
+        extractor = self.model.feature_extractor
         for chunk_metadata, output in zip(chunks_metadata, outputs):
+            # Recover the sample offset before flooring to a frame boundary.
+            offset_samples = round(chunk_metadata["offset"] * extractor.sampling_rate)
             duration = chunk_metadata["duration"]
             segment_size = max(8, int(duration * self.model.frames_per_second))
             segment_sizes.append(segment_size)
@@ -150,9 +153,7 @@ class BatchedInferencePipeline:
                         compression_ratio=get_compression_ratio(
                             tokenizer.decode(subsegment["tokens"])
                         ),
-                        seek=int(
-                            chunk_metadata["offset"] * self.model.frames_per_second
-                        ),
+                        seek=offset_samples // extractor.hop_length,
                     )
                     for subsegment in subsegments
                 ]
