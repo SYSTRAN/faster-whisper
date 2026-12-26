@@ -923,8 +923,7 @@ class WhisperModel:
             elif isinstance(vad_parameters, dict):
                 vad_parameters = VadOptions(**vad_parameters)
             speech_chunks = get_speech_timestamps(audio, vad_parameters)
-            audio_chunks, chunks_metadata = collect_chunks(audio, speech_chunks)
-            audio = np.concatenate(audio_chunks, axis=0)
+            (audio,), _ = collect_chunks(audio, speech_chunks)
             duration_after_vad = audio.shape[0] / sampling_rate
 
             self.logger.info(
@@ -1845,8 +1844,7 @@ class WhisperModel:
                 if isinstance(vad_parameters, dict):
                     vad_parameters = VadOptions(**vad_parameters)
                 speech_chunks = get_speech_timestamps(audio, vad_parameters)
-                audio_chunks, chunks_metadata = collect_chunks(audio, speech_chunks)
-                audio = np.concatenate(audio_chunks, axis=0)
+                (audio,), _ = collect_chunks(audio, speech_chunks)
 
             audio = audio[
                 : language_detection_segments * self.feature_extractor.n_samples
