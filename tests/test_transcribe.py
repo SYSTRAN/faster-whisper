@@ -330,6 +330,26 @@ def test_cliptimestamps_timings(physcisworks_path):
         assert segment.text == transcript
 
 
+def test_interleaved_batched_word_timestamps(jfk_path):
+    pipeline = BatchedInferencePipeline(WhisperModel("tiny"))
+    audio = decode_audio(jfk_path)
+    delayed = np.pad(audio, (2 * 16000, 0))
+
+    def transcribe(samples):
+        segments, _ = pipeline.transcribe(
+            samples, language="en", word_timestamps=True, vad_filter=False, beam_size=1
+        )
+        return segments
+
+    expected = list(transcribe(delayed))
+    # Leave another recording suspended after its first segment.
+    other = transcribe(audio)
+    next(other)
+    actual = list(transcribe(delayed))
+    other.close()
+    assert actual[0].words[0].start == expected[0].words[0].start
+
+
 def test_batched_word_timestamps_within_audio(jfk_path):
     model = WhisperModel("tiny")
     pipeline = BatchedInferencePipeline(model=model)
