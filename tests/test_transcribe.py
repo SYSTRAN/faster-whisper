@@ -1,6 +1,8 @@
 import inspect
 import io
 import os
+import subprocess
+import sys
 import wave
 
 import numpy as np
@@ -152,6 +154,27 @@ def test_decode_audio_pcm16():
     decoded = decode_audio(audio)
     assert decoded.dtype == np.float32
     np.testing.assert_array_equal(decoded, samples.astype(np.float32) / 32768.0)
+
+
+def test_transcribe_samples_without_pyav():
+    # In a new process, because PyAV may already be imported in this one.
+    code = """
+import sys
+
+sys.modules["av"] = None  # makes "import av" raise ImportError
+
+import numpy as np
+
+from faster_whisper import WhisperModel
+
+segments, info = WhisperModel("tiny").transcribe(np.zeros(16000, dtype=np.float32))
+list(segments)
+assert info.duration == 1.0
+"""
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stderr
 
 
 def test_stereo_diarization(data_dir):

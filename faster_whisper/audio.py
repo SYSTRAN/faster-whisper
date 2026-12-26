@@ -12,14 +12,7 @@ import itertools
 
 from typing import BinaryIO, Union
 
-import av
 import numpy as np
-
-# `metadata_errors` was removed in PyAV 19; pass it only for older versions
-# to preserve the previous behavior.
-_AV_OPEN_KWARGS = (
-    {"metadata_errors": "ignore"} if int(av.__version__.split(".")[0]) < 19 else {}
-)
 
 
 def decode_audio(
@@ -40,6 +33,15 @@ def decode_audio(
       If `split_stereo` is enabled, the function returns a 2-tuple with the
       separated left and right channels.
     """
+    # Imported on use, so that callers passing audio samples do not need a working PyAV.
+    import av
+
+    # `metadata_errors` was removed in PyAV 19; pass it only for older versions
+    # to preserve the previous behavior.
+    open_kwargs = (
+        {"metadata_errors": "ignore"} if int(av.__version__.split(".")[0]) < 19 else {}
+    )
+
     resampler = av.audio.resampler.AudioResampler(
         format="s16",
         layout="mono" if not split_stereo else "stereo",
@@ -49,7 +51,7 @@ def decode_audio(
     raw_buffer = io.BytesIO()
     dtype = None
 
-    with av.open(input_file, mode="r", **_AV_OPEN_KWARGS) as container:
+    with av.open(input_file, mode="r", **open_kwargs) as container:
         frames = container.decode(audio=0)
         frames = _ignore_invalid_frames(frames)
         frames = _group_frames(frames, 500000)
@@ -83,6 +85,8 @@ def decode_audio(
 
 
 def _ignore_invalid_frames(frames):
+    import av
+
     iterator = iter(frames)
 
     while True:
@@ -95,6 +99,8 @@ def _ignore_invalid_frames(frames):
 
 
 def _group_frames(frames, num_samples=None):
+    import av
+
     fifo = av.audio.fifo.AudioFifo()
 
     for frame in frames:
