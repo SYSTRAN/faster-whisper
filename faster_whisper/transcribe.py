@@ -1,3 +1,4 @@
+import copy
 import itertools
 import json
 import logging
@@ -580,10 +581,17 @@ class BatchedInferencePipeline:
     def _batched_segments_generator(
         self, features, tokenizer, chunks_metadata, batch_size, options, log_progress
     ):
+        # Keep alignment history local to this recording across yields and batches.
+        # A shallow copy shares the model and preserves overrides of forward().
+        pipeline = self
+        if options.word_timestamps:
+            pipeline = copy.copy(self)
+            pipeline.last_speech_timestamp = 0.0
+
         pbar = tqdm(total=len(features), disable=not log_progress, position=0)
         seg_idx = 0
         for i in range(0, len(features), batch_size):
-            results = self.forward(
+            results = pipeline.forward(
                 features[i : i + batch_size],
                 tokenizer,
                 chunks_metadata[i : i + batch_size],
@@ -614,7 +622,6 @@ class BatchedInferencePipeline:
                 pbar.update(1)
 
         pbar.close()
-        self.last_speech_timestamp = 0.0
 
 
 class WhisperModel:
