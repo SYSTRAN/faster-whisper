@@ -105,6 +105,12 @@ The module can be installed from [PyPI](https://pypi.org/project/faster-whisper/
 pip install faster-whisper
 ```
 
+**Note for faster-whisper 1.2.1:** PyAV 19 removed the `metadata_errors` argument used by this release. If audio decoding fails with an unexpected keyword argument, install a compatible PyAV version:
+
+```bash
+pip install "faster-whisper==1.2.1" "av<19"
+```
+
 <details>
 <summary>Other installation methods (click to expand)</summary>
 
