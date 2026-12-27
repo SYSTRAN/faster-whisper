@@ -20,6 +20,10 @@ import numpy as np
 _AV_OPEN_KWARGS = (
     {"metadata_errors": "ignore"} if int(av.__version__.split(".")[0]) < 19 else {}
 )
+# Avoid starting a pool of filter graph workers for each audio file.
+_RESAMPLER_KWARGS = (
+    {"threads": 1} if hasattr(av.audio.resampler.AudioResampler, "threads") else {}
+)
 
 
 def decode_audio(
@@ -44,6 +48,7 @@ def decode_audio(
         format="s16",
         layout="mono" if not split_stereo else "stereo",
         rate=sampling_rate,
+        **_RESAMPLER_KWARGS,
     )
 
     raw_buffer = io.BytesIO()
