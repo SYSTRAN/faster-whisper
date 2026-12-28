@@ -1907,8 +1907,11 @@ def restore_speech_timestamps(
             segment.words = words
 
         else:
+            # A point at a cut must map both endpoints to the same side of the gap.
+            segment.end = ts_map.get_original_time(
+                segment.end, is_end=segment.end != segment.start
+            )
             segment.start = ts_map.get_original_time(segment.start)
-            segment.end = ts_map.get_original_time(segment.end, is_end=True)
 
         yield segment
 
