@@ -6,6 +6,7 @@ import wave
 import numpy as np
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
+from faster_whisper.transcribe import Segment, restore_speech_timestamps
 
 
 def test_supported_languages():
@@ -342,3 +343,29 @@ def test_batched_word_timestamps_within_audio(jfk_path):
 
         assert words
         assert words[-1].end <= duration
+
+
+def test_restore_point_segment_at_vad_boundary():
+    chunks = [{"start": 0, "end": 16000}, {"start": 64000, "end": 80000}]
+    segments = [
+        Segment(
+            id=i,
+            seek=0,
+            start=start,
+            end=end,
+            text="",
+            tokens=[],
+            avg_logprob=0,
+            compression_ratio=0,
+            no_speech_prob=0,
+            words=None,
+            temperature=0,
+        )
+        for i, (start, end) in enumerate([(0.5, 1.0), (1.0, 1.0), (1.0, 1.5)])
+    ]
+    restored = restore_speech_timestamps(segments, chunks, 16000)
+    assert [(s.start, s.end) for s in restored] == [
+        (0.5, 1.0),
+        (4.0, 4.0),
+        (4.0, 4.5),
+    ]
