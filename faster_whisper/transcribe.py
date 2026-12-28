@@ -107,6 +107,13 @@ class TranscriptionInfo:
     vad_options: VadOptions
 
 
+def _timestamp_to_sample(timestamp: float, sampling_rate: int) -> int:
+    samples = timestamp * sampling_rate
+    nearest = round(samples)
+    # Recover exact sample boundaries without rounding fractional samples up.
+    return nearest if nearest / sampling_rate == timestamp else int(samples)
+
+
 class BatchedInferencePipeline:
     def __init__(
         self,
@@ -340,9 +347,9 @@ class BatchedInferencePipeline:
                 Note: It's primarily intended for models that specify a particular chunk length
                       for inference, such as Distil models.
                       Leave this unset unless a model author recommends a specific value.
-            clip_timestamps: Optionally provide list of dictionaries each containing "start" and
-                "end" keys that specify the start and end of the voiced region within
-                `chunk_length` boundary. vad_filter will be ignored if clip_timestamps is used.
+            clip_timestamps: Optional list of dictionaries with "start" and "end" times
+                in seconds for each voiced region within the `chunk_length` boundary.
+                vad_filter will be ignored if clip_timestamps is used.
             batch_size: the maximum number of parallel requests to model for decoding.
             hotwords:
                 Hotwords/hint phrases to the model. Has no effect if prefix is not None.
@@ -427,7 +434,7 @@ class BatchedInferencePipeline:
         else:
             clip_timestamps_provided = True
             clip_timestamps = [
-                {k: int(v * sampling_rate) for k, v in segment.items()}
+                {k: _timestamp_to_sample(v, sampling_rate) for k, v in segment.items()}
                 for segment in clip_timestamps
             ]
 
