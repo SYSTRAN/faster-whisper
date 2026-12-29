@@ -186,6 +186,7 @@ class BatchedInferencePipeline:
                 else []
             ),
             without_timestamps=options.without_timestamps,
+            prefix=options.prefix,
             hotwords=options.hotwords,
         )
 
@@ -348,6 +349,7 @@ class BatchedInferencePipeline:
             language_detection_threshold: If the maximum probability of the language tokens is
                 higher than this value, the language is detected.
             language_detection_segments: Number of segments to consider for the language detection.
+            prefix: Optional text to provide as a prefix at the beginning of each window.
 
         Unused Arguments
             compression_ratio_threshold: If the gzip compression ratio is above this value,
@@ -363,7 +365,6 @@ class BatchedInferencePipeline:
                 such as repetition looping or timestamps going out of sync. Set as False
             prompt_reset_on_temperature: Resets prompt if temperature is above this value.
                 Arg has effect only if condition_on_previous_text is True. Set at 0.5
-            prefix: Optional text to provide as a prefix at the beginning of each window.
             max_initial_timestamp: The initial timestamp cannot be later than this, set at 0.0.
             hallucination_silence_threshold: Optional[float]
                 When word_timestamps is True, skip silent periods longer than this threshold
