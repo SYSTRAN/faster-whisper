@@ -218,7 +218,7 @@ class FeatureExtractor:
             self.hop_length,
             window=window,
             return_complex=True,
-        ).astype("complex64")
+        ).astype("complex64", copy=False)
         magnitudes = np.abs(stft[..., :-1]) ** 2
 
         mel_spec = self.mel_filters @ magnitudes
