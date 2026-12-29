@@ -3,6 +3,8 @@ import io
 import os
 import wave
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from faster_whisper import BatchedInferencePipeline, WhisperModel, decode_audio
@@ -97,6 +99,32 @@ def test_empty_audio():
     assert list(model.transcribe(audio)[0]) == []
     assert list(pipeline.transcribe(audio)[0]) == []
     model.detect_language(audio)
+
+
+def test_prompt_history_is_bounded_and_resets(jfk_path, monkeypatch):
+    model = WhisperModel("tiny.en")
+    get_prompt = model.get_prompt
+    initial = list(range(model.max_length))
+    tokens = [42, 43]
+    expected = iter([initial, initial + tokens, []])
+    temperatures = iter([0.0, 0.8, 0.0])
+
+    def check_prompt(tokenizer, previous_tokens, **kwargs):
+        assert len(previous_tokens) <= model.max_length
+        prompt = get_prompt(tokenizer, previous_tokens, **kwargs)
+        assert prompt == get_prompt(tokenizer, next(expected), **kwargs)
+        return prompt
+
+    def generate(*args):
+        result = SimpleNamespace(sequences_ids=[tokens], no_speech_prob=0.0)
+        return result, 0.0, next(temperatures), 1.0
+
+    monkeypatch.setattr(model, "get_prompt", check_prompt)
+    monkeypatch.setattr(model, "generate_with_fallback", generate)
+    segments, _ = model.transcribe(
+        jfk_path, initial_prompt=initial, clip_timestamps=[0, 1, 1, 2, 2, 3]
+    )
+    assert len(list(segments)) == 3
 
 
 def test_prefix_with_timestamps(jfk_path):
