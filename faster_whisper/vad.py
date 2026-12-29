@@ -128,7 +128,9 @@ def get_speech_timestamps(
 
         if triggered and (cur_sample - current_speech["start"] > max_speech_samples):
             if use_max_poss_sil_at_max_speech and possible_ends:
-                prev_end, dur = max(possible_ends, key=lambda x: x[1])
+                # Prefer the latest tie so repeated equal pauses don't cause
+                # a new split at every retained pause.
+                prev_end, dur = max(reversed(possible_ends), key=lambda x: x[1])
                 current_speech["end"] = prev_end
                 speeches.append(current_speech)
                 current_speech = {}
@@ -138,8 +140,11 @@ def get_speech_timestamps(
                     current_speech["start"] = next_start
                 else:
                     triggered = False
+                # The scan has already passed later pauses in the new chunk.
+                possible_ends = [
+                    pause for pause in possible_ends if pause[0] >= next_start
+                ]
                 prev_end = next_start = temp_end = 0
-                possible_ends = []
             else:
                 if prev_end:
                     current_speech["end"] = prev_end
