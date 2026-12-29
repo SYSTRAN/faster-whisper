@@ -1172,16 +1172,15 @@ class WhisperModel:
         idx = 0
         clip_idx = 0
         seek = seek_clips[clip_idx][0]
-        all_tokens = []
-        prompt_reset_since = 0
+        previous_tokens = []
 
         if options.initial_prompt is not None:
             if isinstance(options.initial_prompt, str):
                 initial_prompt = " " + options.initial_prompt.strip()
                 initial_prompt_tokens = tokenizer.encode(initial_prompt)
-                all_tokens.extend(initial_prompt_tokens)
+                previous_tokens.extend(initial_prompt_tokens)
             else:
-                all_tokens.extend(options.initial_prompt)
+                previous_tokens.extend(options.initial_prompt)
 
         pbar = tqdm(total=content_duration, unit="seconds", disable=not log_progress)
         last_speech_timestamp = 0.0
@@ -1219,7 +1218,8 @@ class WhisperModel:
                     "Processing segment at %s", format_timestamp(time_offset)
                 )
 
-            previous_tokens = all_tokens[prompt_reset_since:]
+            # Only the most recent context window can contribute to get_prompt.
+            del previous_tokens[: -self.max_length]
 
             if seek > 0 or encoder_output is None:
                 encoder_output = self.encode(segment)
@@ -1383,7 +1383,7 @@ class WhisperModel:
                 if segment["start"] == segment["end"] or not text.strip():
                     continue
 
-                all_tokens.extend(tokens)
+                previous_tokens.extend(tokens)
                 idx += 1
 
                 yield Segment(
@@ -1415,7 +1415,7 @@ class WhisperModel:
                         options.prompt_reset_on_temperature,
                     )
 
-                prompt_reset_since = len(all_tokens)
+                previous_tokens.clear()
 
             pbar.update(
                 (min(content_frames, seek) - previous_seek)
