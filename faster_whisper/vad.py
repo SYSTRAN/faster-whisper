@@ -138,8 +138,11 @@ def get_speech_timestamps(
                     current_speech["start"] = next_start
                 else:
                     triggered = False
+                # The scan has already passed later pauses in the new chunk.
+                possible_ends = [
+                    pause for pause in possible_ends if pause[0] >= next_start
+                ]
                 prev_end = next_start = temp_end = 0
-                possible_ends = []
             else:
                 if prev_end:
                     current_speech["end"] = prev_end
