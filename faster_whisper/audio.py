@@ -119,11 +119,17 @@ def pad_or_trim(array, length: int = 3000, *, axis: int = -1):
     Pad or trim the Mel features array to 3000, as expected by the encoder.
     """
     if array.shape[axis] > length:
-        array = array.take(indices=range(length), axis=axis)
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(max(0, length))
+        array = array[tuple(slices)]
 
     if array.shape[axis] < length:
-        pad_widths = [(0, 0)] * array.ndim
-        pad_widths[axis] = (0, length - array.shape[axis])
-        array = np.pad(array, pad_widths)
+        pad_shape = list(array.shape)
+        pad_shape[axis] = length
+        padded = np.zeros(pad_shape, dtype=array.dtype)
+        slices = [slice(None)] * array.ndim
+        slices[axis] = slice(array.shape[axis])
+        padded[tuple(slices)] = array
+        array = padded
 
     return array
