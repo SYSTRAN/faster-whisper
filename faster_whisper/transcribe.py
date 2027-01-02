@@ -115,9 +115,11 @@ class BatchedInferencePipeline:
         self.model: WhisperModel = model
         self.last_speech_timestamp = 0.0
 
-    def forward(self, features, tokenizer, chunks_metadata, options):
+    def forward(
+        self, features, tokenizer, chunks_metadata, options, is_first_batch=True
+    ):
         encoder_output, outputs = self.generate_segment_batched(
-            features, tokenizer, options
+            features, tokenizer, options, is_first_batch=is_first_batch
         )
 
         segmented_outputs = []
@@ -175,30 +177,50 @@ class BatchedInferencePipeline:
         features: np.ndarray,
         tokenizer: Tokenizer,
         options: TranscriptionOptions,
+        is_first_batch: bool = True,
     ):
         batch_size = features.shape[0]
 
-        prompt = self.model.get_prompt(
-            tokenizer,
-            previous_tokens=(
-                tokenizer.encode(options.initial_prompt)
-                if options.initial_prompt is not None
-                else []
-            ),
-            without_timestamps=options.without_timestamps,
-            prefix=options.prefix,
-            hotwords=options.hotwords,
+        previous_tokens = (
+            tokenizer.encode(options.initial_prompt)
+            if options.initial_prompt is not None
+            else []
         )
 
+        # As in WhisperModel.transcribe, the prefix applies to the first
+        # window only, so only the first chunk of the first batch gets it.
+        # Later chunks keep their hotwords, which get_prompt suppresses
+        # whenever a prefix is set.
+        prompt = self.model.get_prompt(
+            tokenizer,
+            previous_tokens=previous_tokens,
+            without_timestamps=options.without_timestamps,
+            prefix=options.prefix if is_first_batch else None,
+            hotwords=options.hotwords,
+        )
+        prompt_without_prefix = None
+        if is_first_batch and options.prefix and batch_size > 1:
+            prompt_without_prefix = self.model.get_prompt(
+                tokenizer,
+                previous_tokens=previous_tokens,
+                without_timestamps=options.without_timestamps,
+                prefix=None,
+                hotwords=options.hotwords,
+            )
+
+        prompt_length = len(prompt)
+        if prompt_without_prefix is not None:
+            prompt_length = max(prompt_length, len(prompt_without_prefix))
+
         if options.max_new_tokens is not None:
-            max_length = len(prompt) + options.max_new_tokens
+            max_length = prompt_length + options.max_new_tokens
         else:
             max_length = self.model.max_length
 
         if max_length > self.model.max_length:
             raise ValueError(
-                f"The length of the prompt is {len(prompt)}, and the `max_new_tokens` "
-                f"{max_length - len(prompt)}. Thus, the combined length of the prompt "
+                f"The length of the prompt is {prompt_length}, and the `max_new_tokens` "
+                f"{max_length - prompt_length}. Thus, the combined length of the prompt "
                 f"and `max_new_tokens` is: {max_length}. This exceeds the "
                 f"`max_length` of the Whisper model: {self.model.max_length}. "
                 "You should either reduce the length of your prompt, or "
@@ -207,17 +229,23 @@ class BatchedInferencePipeline:
             )
 
         encoder_output = self.model.encode(features)
-        prompts = [prompt.copy() for _ in range(batch_size)]
+        if prompt_without_prefix is None:
+            prompts = [prompt.copy() for _ in range(batch_size)]
+        else:
+            prompts = [prompt] + [
+                prompt_without_prefix.copy() for _ in range(batch_size - 1)
+            ]
 
         if options.multilingual:
             language_tokens = [
                 tokenizer.tokenizer.token_to_id(segment_langs[0][0])
                 for segment_langs in self.model.model.detect_language(encoder_output)
             ]
-            language_token_index = prompt.index(tokenizer.language)
 
             for i, language_token in enumerate(language_tokens):
-                prompts[i][language_token_index] = language_token
+                # The language token position can differ between the prefix
+                # prompt and the hotwords prompt, so look it up per prompt.
+                prompts[i][prompts[i].index(tokenizer.language)] = language_token
 
         results = self.model.model.generate(
             encoder_output,
@@ -345,11 +373,12 @@ class BatchedInferencePipeline:
                 `chunk_length` boundary. vad_filter will be ignored if clip_timestamps is used.
             batch_size: the maximum number of parallel requests to model for decoding.
             hotwords:
-                Hotwords/hint phrases to the model. Has no effect if prefix is not None.
+                Hotwords/hint phrases to the model. Has no effect on the first
+                window if prefix is not None.
             language_detection_threshold: If the maximum probability of the language tokens is
                 higher than this value, the language is detected.
             language_detection_segments: Number of segments to consider for the language detection.
-            prefix: Optional text to provide as a prefix at the beginning of each window.
+            prefix: Optional text to provide as a prefix for the first window.
 
         Unused Arguments
             compression_ratio_threshold: If the gzip compression ratio is above this value,
@@ -589,6 +618,7 @@ class BatchedInferencePipeline:
                 tokenizer,
                 chunks_metadata[i : i + batch_size],
                 options,
+                is_first_batch=(i == 0),
             )
 
             for result in results:

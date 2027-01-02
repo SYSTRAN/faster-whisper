@@ -2,11 +2,22 @@ from types import SimpleNamespace
 
 import numpy as np
 
-from faster_whisper.transcribe import BatchedInferencePipeline, TranscriptionOptions
+from faster_whisper.transcribe import (
+    BatchedInferencePipeline,
+    TranscriptionOptions,
+    WhisperModel,
+)
+
+PREFIX_TOKEN = 999
+HOTWORDS_TOKEN = 888
 
 
 class _FakeTokenizer:
     language = 2
+    sot_prev = 4
+    sot_sequence = [1, 2, 3]
+    no_timestamps = 5
+    timestamp_begin = 6
 
     def encode(self, text):
         return [100]
@@ -31,7 +42,7 @@ class _FakeModel:
 
     def __init__(self):
         self.model = _FakeInnerModel()
-        self.prompt_kwargs = None
+        self.prompt_kwargs = []
 
     def get_prompt(
         self,
@@ -41,22 +52,26 @@ class _FakeModel:
         prefix=None,
         hotwords=None,
     ):
-        self.prompt_kwargs = {
-            "previous_tokens": previous_tokens,
-            "without_timestamps": without_timestamps,
-            "prefix": prefix,
-            "hotwords": hotwords,
-        }
+        self.prompt_kwargs.append(
+            {
+                "previous_tokens": previous_tokens,
+                "without_timestamps": without_timestamps,
+                "prefix": prefix,
+                "hotwords": hotwords,
+            }
+        )
         prompt = [1, 2, 3]
+        if hotwords and not prefix:
+            prompt.append(HOTWORDS_TOKEN)
         if prefix:
-            prompt.append(999)
+            prompt.append(PREFIX_TOKEN)
         return prompt
 
     def encode(self, features):
         return "encoder_output"
 
 
-def _options(prefix):
+def _options(prefix, hotwords=None, without_timestamps=True):
     return TranscriptionOptions(
         beam_size=5,
         best_of=5,
@@ -74,7 +89,7 @@ def _options(prefix):
         prefix=prefix,
         suppress_blank=True,
         suppress_tokens=[],
-        without_timestamps=True,
+        without_timestamps=without_timestamps,
         max_initial_timestamp=0.0,
         word_timestamps=False,
         prepend_punctuations="",
@@ -83,22 +98,48 @@ def _options(prefix):
         max_new_tokens=None,
         clip_timestamps=None,
         hallucination_silence_threshold=None,
-        hotwords=None,
+        hotwords=hotwords,
     )
 
 
-def test_batched_pipeline_honours_prefix():
+def test_batched_prefix_only_on_first_chunk_of_first_batch():
+    model = _FakeModel()
+    pipeline = BatchedInferencePipeline(model=model)
+    features = np.zeros((3, 80, 10), dtype=np.float32)
+
+    pipeline.generate_segment_batched(
+        features,
+        _FakeTokenizer(),
+        _options(prefix="Hello prefix", hotwords="hint"),
+        is_first_batch=True,
+    )
+
+    # Matching WhisperModel.transcribe, the prefix forces only the opening
+    # chunk; later chunks get no prefix and keep their hotwords.
+    assert model.model.prompts == [
+        [1, 2, 3, PREFIX_TOKEN],
+        [1, 2, 3, HOTWORDS_TOKEN],
+        [1, 2, 3, HOTWORDS_TOKEN],
+    ]
+
+
+def test_batched_prefix_absent_from_later_batches():
     model = _FakeModel()
     pipeline = BatchedInferencePipeline(model=model)
     features = np.zeros((2, 80, 10), dtype=np.float32)
 
     pipeline.generate_segment_batched(
-        features, _FakeTokenizer(), _options(prefix="Hello prefix")
+        features,
+        _FakeTokenizer(),
+        _options(prefix="Hello prefix", hotwords="hint"),
+        is_first_batch=False,
     )
 
-    assert model.prompt_kwargs["prefix"] == "Hello prefix"
-    # The prefix token reaches every chunk's prompt.
-    assert model.model.prompts == [[1, 2, 3, 999], [1, 2, 3, 999]]
+    assert model.model.prompts == [
+        [1, 2, 3, HOTWORDS_TOKEN],
+        [1, 2, 3, HOTWORDS_TOKEN],
+    ]
+    assert all(kwargs["prefix"] is None for kwargs in model.prompt_kwargs)
 
 
 def test_batched_pipeline_without_prefix():
@@ -108,5 +149,22 @@ def test_batched_pipeline_without_prefix():
 
     pipeline.generate_segment_batched(features, _FakeTokenizer(), _options(prefix=None))
 
-    assert model.prompt_kwargs["prefix"] is None
+    assert model.prompt_kwargs[0]["prefix"] is None
     assert model.model.prompts == [[1, 2, 3]]
+
+
+def test_get_prompt_prefix_with_timestamps():
+    # The default without_timestamps=False path inserts timestamp_begin
+    # before the prefix tokens.
+    tokenizer = _FakeTokenizer()
+    model = SimpleNamespace(max_length=448)
+
+    prompt = WhisperModel.get_prompt(
+        model,
+        tokenizer,
+        previous_tokens=[],
+        without_timestamps=False,
+        prefix="Hello prefix",
+    )
+
+    assert prompt == [1, 2, 3, tokenizer.timestamp_begin, 100]
